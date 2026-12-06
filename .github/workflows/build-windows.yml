@@ -1,0 +1,23 @@
+name: build-windows
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: >
+          pyinstaller --noconfirm --clean --windowed --name CorpusRecorder
+          --collect-all _sounddevice_data --collect-all _soundfile_data
+          corpus_recorder.py
+      - run: Compress-Archive -Path dist/CorpusRecorder -DestinationPath CorpusRecorder-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CorpusRecorder-windows
+          path: CorpusRecorder-windows.zip
