@@ -11,6 +11,7 @@ python -m pip install --upgrade pip || goto :err
 python -m pip install -r requirements.txt || goto :err
 
 pyinstaller --noconfirm --clean --windowed --name CorpusRecorder ^
+  --icon icon.ico --add-data "icon.png;." ^
   --collect-all _sounddevice_data ^
   --collect-all _soundfile_data ^
   corpus_recorder.py || goto :err

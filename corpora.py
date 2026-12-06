@@ -5,7 +5,8 @@
   2) "ID:本文"
   3) 1行1文のプレーンテキスト(IDは自動採番)
   4) CSV/TSV (ヘッダ: id,text,reading。ヘッダ無しなら 1列目=ID, 2列目=本文, 3列目=ヨミ)
-  5) 空行区切りの4行ブロック (MYCOEIROINK加工版: ID / 本文 / カタカナ読み / 音素列)
+  5) タブ区切り表 (声優統計コーパス: sentence_id / sentence / yomi / monophone)
+  6) 空行区切りの4行ブロック (MYCOEIROINK加工版: ID / 本文 / カタカナ読み / 音素列)
 文字コードは UTF-8(BOM可) → CP932 の順で試す。
 """
 from __future__ import annotations
@@ -63,8 +64,9 @@ def _parse_table(raw: str, delim: str, stem: str) -> list[Sentence]:
         return []
     cols = {"id": 0, "text": 1, "reading": 2}
     head = [c.strip().lower() for c in rows[0]]
-    if head[0] in ("id", "name", "file", "filename"):
-        alias = {"id": "id", "name": "id", "file": "id", "filename": "id", "text": "text",
+    if head[0] in ("id", "name", "file", "filename", "sentence_id"):
+        alias = {"id": "id", "name": "id", "file": "id", "filename": "id", "sentence_id": "id",
+                 "text": "text", "sentence": "text",
                  "reading": "reading", "yomi": "reading", "kana": "reading"}
         cols = {alias[h]: i for i, h in enumerate(head) if h in alias}
         rows = rows[1:]
@@ -74,7 +76,10 @@ def _parse_table(raw: str, delim: str, stem: str) -> list[Sentence]:
             out.append(_make(f"{stem}_{n:04d}", r[0].strip(), "", n))
             continue
         get = lambda k: r[cols[k]].strip() if k in cols and cols[k] < len(r) else ""
-        out.append(_make(get("id") or f"{stem}_{n:04d}", get("text"), get("reading"), n))
+        sid = get("id") or f"{stem}_{n:04d}"
+        if sid.isdigit():
+            sid = f"{stem}_{sid}"
+        out.append(_make(sid, get("text"), get("reading"), n))
     return out
 
 
@@ -105,6 +110,10 @@ def parse_script(path: Path) -> list[Sentence]:
     raw = read_text(path)
     if path.suffix.lower() in (".csv", ".tsv"):
         return _parse_table(raw, "\t" if path.suffix.lower() == ".tsv" else ",", path.stem)
+
+    rows = [l for l in raw.splitlines() if l.strip()]
+    if rows and sum("\t" in l for l in rows) >= 0.9 * len(rows):
+        return _parse_table(raw, "\t", path.stem)
 
     blocks = _parse_blocks(raw, path.stem)
     if blocks is not None:

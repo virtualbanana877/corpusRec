@@ -12,6 +12,7 @@ import csv
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,24 @@ CLIP_LEVEL = 0.989          # 約 -0.1 dBFS
 LOW_LEVEL = 0.05            # 約 -26 dBFS 未満は小さすぎ警告
 SUBTYPES = {"16 bit": "PCM_16", "24 bit": "PCM_24"}
 NoFocus = QtCore.Qt.FocusPolicy.NoFocus
+
+# 台本は同梱せず、公式配布元から利用者のPCへ取得する(再配布はしない)。声優統計は CC BY-SA 4.0:
+# 録音を公開する際は、クレジット表示と同ライセンスの付与が必要になる可能性がある。
+_MANA_REPO = "https://raw.githubusercontent.com/shirowanisan/coeiroink-corpus-manager/main"
+PRESETS = [
+    ("声優統計コーパス (100文・読み付き / CC BY-SA 4.0)", "VOICEACTRESS100.txt",
+     "https://raw.githubusercontent.com/voice-statistics/voice-statistics.github.com/master/assets/doc/balance_sentences.txt"),
+    ("ITA コーパス (424文・読み付き)", "ITA.txt", f"{_MANA_REPO}/ita-corpus/ita-corpus-processed-by-mycoeiroink.txt"),
+    ("MANA コーパス (228文・読み付き)", "MANA.txt", f"{_MANA_REPO}/mana-corpus/mana-corpus-processed-by-mycoeiroink.txt"),
+    ("ROHAN コーパス (4600文)", "ROHAN4600.txt",
+     "https://raw.githubusercontent.com/mmorise/rohan4600/main/Rohan4600_transcript_utf8.txt"),
+]
+SCRIPT_DIR = Path.home() / "corpus_scripts"
+
+
+def resource_path(name: str) -> Path:
+    """PyInstaller 実行時は展開先(_MEIPASS)、通常実行時はこのファイルのあるフォルダ。"""
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / name
 
 
 def to_db(x: float) -> float:
@@ -142,7 +161,13 @@ class MainWindow(QtWidgets.QMainWindow):
         root.addLayout(right, 1)
 
         top = QtWidgets.QHBoxLayout()
-        top.addWidget(self._btn("台本を開く…", self.open_script))
+        self.preset_combo = QtWidgets.QComboBox()
+        self.preset_combo.setFocusPolicy(NoFocus)
+        for name, _, _ in PRESETS:
+            self.preset_combo.addItem(name)
+        top.addWidget(self.preset_combo)
+        top.addWidget(self._btn("取得して開く", self.download_preset))
+        top.addWidget(self._btn("ファイルを開く…", self.open_script))
         self.script_label = QtWidgets.QLabel("(台本未読み込み)")
         top.addWidget(self.script_label, 1)
         self.progress_label = QtWidgets.QLabel("")
@@ -151,7 +176,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.id_label = QtWidgets.QLabel("")
         self.id_label.setStyleSheet("color: gray;")
-        self.text_label = QtWidgets.QLabel("")
+        self.text_label = QtWidgets.QLabel("上のプルダウンで ITA / MANA / ROHAN を選び「取得して開く」を押すか、\n"
+                                           "「ファイルを開く…」で手元の台本(txt/csv)を読み込んでください。")
         self.text_label.setWordWrap(True)
         self.text_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignLeft)
         f = self.text_label.font(); f.setPointSize(28); self.text_label.setFont(f)
@@ -279,8 +305,26 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "入力デバイスを開けません", str(e))
 
     # -------------------------------------------------------------- script
+    def download_preset(self):
+        _, fname, url = PRESETS[self.preset_combo.currentIndex()]
+        dest = SCRIPT_DIR / fname
+        if not dest.exists():
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
+            try:
+                SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
+                with urllib.request.urlopen(url, timeout=20) as r:
+                    dest.write_bytes(r.read())
+            except Exception as e:
+                QtWidgets.QMessageBox.warning(
+                    self, "取得できませんでした",
+                    f"{e}\n\nネットワークを確認するか、配布元から手動で保存して「ファイルを開く…」で読み込んでください。\n{url}")
+                return
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+        self.load_script(dest)
+
     def open_script(self):
-        start = str(self.script_path.parent) if self.script_path else str(Path.home())
+        start = str(self.script_path.parent) if self.script_path else str(SCRIPT_DIR if SCRIPT_DIR.exists() else Path.home())
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "台本ファイルを選択", start, "台本 (*.txt *.csv *.tsv);;すべて (*)")
         if path:
@@ -536,7 +580,16 @@ class MainWindow(QtWidgets.QMainWindow):
 
 
 def main():
+    if sys.platform == "win32":  # タスクバーにPython既定ではなく本アプリのアイコンを出す
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("corpus.recorder.app")
+        except Exception:
+            pass
     app = QtWidgets.QApplication(sys.argv)
+    icon = resource_path("icon.png")
+    if icon.exists():
+        app.setWindowIcon(QtGui.QIcon(str(icon)))
     w = MainWindow()
     w.show()
     sys.exit(app.exec())
